@@ -1,41 +1,39 @@
 # External data contracts
 
-## Schiphol runway usage (dutchplanespotters)
+## Schiphol runway usage (BAS/Casper)
 
 ### Endpoint
 
 ```text
-GET https://www.dutchplanespotters.nl/api/runways/ams?date=YYYY-MM-DD
+GET https://bas.flighttracking.casper.aero/?/runway/use&icao=EHAM&status[0]=ACTUAL&from=<UTC epoch milliseconds>
 ```
 
-`date` is the Europe/Amsterdam calendar date to query — the firmware derives
-it from the synchronized clock via `services::clock::formatLocalDate()`.
+The firmware appends the current synchronized UTC epoch in milliseconds. BAS
+returns the current runway-use slot as an array, so no local calendar-date
+fallback is needed.
 
-### Observed response (captured 2026-07-21, see `fixtures/runway_current.json`)
+### Observed response (captured live from BAS/Casper)
 
 ```json
-{
-  "title": "Schiphol Runway Usage",
-  "times": [
-    {
-      "from": "2026-07-21T00:00:02+00:00",
-      "until": "2026-07-21T04:40:00+00:00",
-      "landingRunways": ["06"],
-      "departingRunways": ["36L"]
-    }
-  ],
-  "peakTimes": []
-}
+[
+  {
+    "t_start": 1798461985000,
+    "t_end": 1798463396000,
+    "airport": "EHAM",
+    "landing_1": 27,
+    "takeoff_1": "36L",
+    "takeoff_2": 24,
+    "status": "ACTUAL"
+  }
+]
 ```
 
-- Fields consumed by the parser: `times[].from`, `times[].until`,
-  `times[].landingRunways`, `times[].departingRunways`.
-- Fields ignored: top-level `title`, top-level `peakTimes`.
-- A full day's response is ~3 KB (21 slots observed for 2026-07-21), well
-  under the 64 KiB hard limit in `config::kRunwayMaxBodyBytes`.
-- Timestamps use an explicit UTC offset (`+00:00` observed year-round in this
-  capture; the reference integration also documents `+01:00`/`+02:00`).
-  Parsed by the existing dependency-free `services::clock::parseIso8601ToUtc`.
+- Fields consumed by the parser: `t_start`, `t_end`, `status`, and the numeric
+  or string runway fields `landing_1`, `landing_2`, `takeoff_1`, and
+  `takeoff_2`.
+- Timestamps are Unix milliseconds. Duplicate rows are tolerated; the current
+  slot is selected before the bounded past-slot fallback.
+- The old `times[]` response remains accepted for fixture/backward compatibility.
 
 ### Runway identifier normalization
 
@@ -58,9 +56,7 @@ Implemented in `services::runway::parseRunwayResponse`
 2. Otherwise accept the most recent past slot only if `now - until <= 10
    minutes` (`kBoundedFallbackSec`).
 3. Otherwise `ParseResult::NoAcceptableSlot` — caller does not apply state.
-4. Near local midnight (`HH` == `00`), a `NoAcceptableSlot` result triggers
-   one retry against the previous local date
-   (`services::runway::fetchAndParse`, `src/services/runway_client.cpp`).
+4. No local-midnight retry is needed because BAS uses a current-time query.
 
 ### Fixtures
 
@@ -104,6 +100,20 @@ See `config::kRunwayFetchIntervalMs` / `kRunwayRetryIntervalMs` /
   `services::runway::fetchOnce`.
 
 ---
+
+## BAS/Casper METAR weather
+
+### Endpoint
+
+```text
+GET https://bas.flighttracking.casper.aero/?/meteo/EHAM&from=<UTC epoch milliseconds>&upto=<UTC epoch milliseconds>&initial=true
+```
+
+The response is a JSON array containing EHAM rows. The client selects the
+current row and parses its `raw` METAR text with the existing METAR parser, so
+wind, gust, variable-wind, calm-wind, temperature, and freshness handling stay
+consistent with the previous weather implementation. The response limit is
+16 KiB and no credentials are sent.
 
 ## Historical KNMI METAR discovery (superseded)
 
@@ -189,7 +199,7 @@ required.
 
 ---
 
-## METAR parsing and rendering (AWC)
+## METAR parsing and rendering (BAS/Casper)
 
 `services::metar` (`src/services/metar_parser.cpp`) implements two layers:
 
@@ -217,10 +227,10 @@ required.
 
 ### `services::metar_client` (`src/services/knmi_metar_client.cpp`)
 
-The client calls the public AWC endpoint configured by `config::kAwcMetarUrl`
-(`format=raw`) with the firmware's custom `User-Agent`. AWC returns one or
-more raw METAR lines; the client scans those lines and reuses `parseTacLine()`
-to select the EHAM report. No API key or bearer token is sent.
+The client calls the public BAS/Casper endpoint configured by
+`config::kMeteoApiUrl` with the firmware's custom `User-Agent`. BAS returns
+JSON rows containing raw METAR text; the client selects the current EHAM row
+and reuses `parseTacLine()`. No API key or bearer token is sent.
 
 Any network error, non-200 response, oversized body, or parser rejection ends
 the cycle with weather unavailable; runway fetch scheduling is untouched.
@@ -229,7 +239,7 @@ At the start of every refresh cycle, weather is marked unavailable; it is
 only marked available again once the fetch and parse succeed
 (`ParseResult::Ok`). Refresh cadence is 30 minutes plus a fixed per-device
 jitter (`ESP.getEfuseMac() % kMetarJitterRangeMs`), so identically-scheduled
-devices don't all poll AWC at once.
+devices don't all poll at once.
 
 ### Rendering
 

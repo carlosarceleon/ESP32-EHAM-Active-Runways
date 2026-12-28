@@ -17,9 +17,9 @@ Forked from [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-R
 1. **Wi‑Fi setup** (if needed) — captive portal on AP **`SchipholRunways-Setup`**
 2. **Runway status** — active EHAM landing/departure runways rendered on a
    stylized Schiphol map, refreshed every 5 minutes from
-   [dutchplanespotters.nl](https://www.dutchplanespotters.nl/)
-3. **Weather (optional)** — a compact wind/temperature row from the official
-   AWC EHAM METAR, refreshed every 30 minutes, shown only when a recent
+   [BAS/Casper](https://bas.flighttracking.casper.aero/)
+3. **Weather (optional)** — a compact wind/temperature row from the BAS/Casper
+   EHAM METAR feed, refreshed every 30 minutes, shown only when a recent
    report is available
 
 After Wi‑Fi is saved, the device reconnects automatically and keeps running
@@ -29,8 +29,8 @@ without further input.
 
 | Data | Source | Refresh | Behavior when unavailable |
 |------|--------|---------|----------------------------|
-| Runway usage | [dutchplanespotters.nl](https://www.dutchplanespotters.nl/api/runways/ams) (aggregates LVNL data) | 5 min (1 min / 5 min backoff on failure) | Last known state shown as live for up to 15 min, then a `LIVE DATA UNAVAILABLE` banner replaces the map annotations |
-| Weather (METAR) | [Aviation Weather Center Data API](https://aviationweather.gov/data/api/) | 30 min + per-device jitter | Weather row silently disappears; never affects runway display |
+| Runway usage | [BAS/Casper](https://bas.flighttracking.casper.aero/) (`runway/use`, EHAM) | 5 min (1 min / 5 min backoff on failure) | Last known state shown as live for up to 15 min, then a `LIVE DATA UNAVAILABLE` banner replaces the map annotations |
+| Weather (METAR) | [BAS/Casper](https://bas.flighttracking.casper.aero/) (`meteo/EHAM`) | 30 min + per-device jitter | Weather row silently disappears; never affects runway display |
 
 Both feeds run as independent services with their own schedules and error
 handling — a weather API outage never delays or blocks a runway refresh, and vice
@@ -84,7 +84,7 @@ Edit **`include/config.h`** for hardware and behavior:
 | BOOT | `kBootPin`, `kBootResetHoldMs`, `kBootTapMinMs` |
 | Display SPI | pins, `kDisplayInvert`, `kDisplayRgbOrder`, `kDisplaySpiWriteHz` |
 | Runway API | `kRunwayApiUrl`, fetch/retry/backoff intervals, freshness limit |
-| AWC METAR | `kAwcMetarUrl`, body-size limit, fetch interval, jitter range |
+| BAS/Casper weather | `kMeteoApiUrl`, body-size limit, fetch interval, jitter range |
 
 ## Project layout
 
@@ -218,8 +218,7 @@ the release. Download from **Releases** on GitHub, then flash at **0x0**
 
 - Original firmware: [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-Radar) (MIT)
 - EHAM runway schematic reference: [archofthings/ha-schiphol-runway-card](https://github.com/archofthings/ha-schiphol-runway-card) (MIT)
-- Runway usage data: [dutchplanespotters.nl](https://www.dutchplanespotters.nl/), aggregating LVNL data
-- Weather data: [Aviation Weather Center Data API](https://aviationweather.gov/data/api/)
+- Runway usage and weather data: [BAS/Casper](https://bas.flighttracking.casper.aero/)
 
 ## Dependencies
 

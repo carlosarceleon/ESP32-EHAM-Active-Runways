@@ -4,7 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 
-#include <cstring>
+#include <cstdio>
 
 #include "config.h"
 #include "services/clock_service.h"
@@ -40,18 +40,11 @@ unsigned long currentIntervalMs() {
   return config::kRunwayRetryIntervalMs;
 }
 
-/** Local calendar date one day before now, formatted "YYYY-MM-DD". Relies on
- * the TZ environment already being configured by services::clock. */
-bool previousLocalDate(char* out, size_t out_len) {
-  const std::time_t yesterday = services::clock::nowUtc() - 24 * 60 * 60;
-  struct tm local_tm {};
-  localtime_r(&yesterday, &local_tm);
-  return strftime(out, out_len, "%Y-%m-%d", &local_tm) > 0;
-}
-
-FetchOutcome fetchOnce(const char* date_str, EhamOperationalState* out, std::time_t* slot_from,
+FetchOutcome fetchOnce(std::time_t now_utc, EhamOperationalState* out, std::time_t* slot_from,
                         std::time_t* slot_until) {
-  String url = String(config::kRunwayApiUrl) + "?date=" + date_str;
+  char from_ms[24];
+  snprintf(from_ms, sizeof(from_ms), "%lld", static_cast<long long>(now_utc) * 1000LL);
+  String url = String(config::kRunwayApiUrl) + from_ms;
 
   WiFiClientSecure client;
   client.setInsecure();
@@ -88,9 +81,8 @@ FetchOutcome fetchOnce(const char* date_str, EhamOperationalState* out, std::tim
     return FetchOutcome::HttpFailure;
   }
 
-  const ParseResult result = parseRunwayResponse(payload.c_str(), payload.length(),
-                                                  services::clock::nowUtc(), out, slot_from,
-                                                  slot_until);
+  const ParseResult result =
+      parseRunwayResponse(payload.c_str(), payload.length(), now_utc, out, slot_from, slot_until);
   switch (result) {
     case ParseResult::Ok:
       return FetchOutcome::Success;
@@ -104,31 +96,7 @@ FetchOutcome fetchOnce(const char* date_str, EhamOperationalState* out, std::tim
 }
 
 bool fetchAndParse(EhamOperationalState* out, std::time_t* slot_from, std::time_t* slot_until) {
-  char date_str[11];
-  if (!services::clock::formatLocalDate(date_str, sizeof(date_str))) {
-    Serial.println("runway: clock not valid yet, skipping fetch");
-    return false;
-  }
-
-  const FetchOutcome outcome = fetchOnce(date_str, out, slot_from, slot_until);
-  if (outcome == FetchOutcome::Success) {
-    return true;
-  }
-
-  if (outcome == FetchOutcome::NoAcceptableSlot) {
-    char local_time[6];
-    const bool near_midnight = services::clock::formatLocalTime(local_time, sizeof(local_time)) &&
-                                strncmp(local_time, "00:", 3) == 0;
-    if (near_midnight) {
-      char prev_date[11];
-      if (previousLocalDate(prev_date, sizeof(prev_date))) {
-        Serial.printf("runway: no acceptable slot for %s near midnight, retrying %s\n", date_str,
-                      prev_date);
-        return fetchOnce(prev_date, out, slot_from, slot_until) == FetchOutcome::Success;
-      }
-    }
-  }
-  return false;
+  return fetchOnce(services::clock::nowUtc(), out, slot_from, slot_until) == FetchOutcome::Success;
 }
 
 void applyFreshnessLimit() {

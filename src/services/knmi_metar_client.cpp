@@ -1,9 +1,11 @@
 #include "services/knmi_metar_client.h"
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 
+#include <cstdio>
 #include <cstring>
 
 #include "config.h"
@@ -68,30 +70,41 @@ HttpResult httpsGet(const char* url, size_t max_bytes) {
   return result;
 }
 
-bool parseAwcMetarBody(const String& body, EhamWeather* out) {
-  const char* cursor = body.c_str();
-  const std::time_t now_utc = services::clock::nowUtc();
-  char line[220];
-
-  while (*cursor != '\0') {
-    const char* end = strchr(cursor, '\n');
-    size_t len = end == nullptr ? strlen(cursor) : static_cast<size_t>(end - cursor);
-    while (len > 0 && (cursor[len - 1] == '\r' || cursor[len - 1] == ' ' || cursor[len - 1] == '\t')) {
-      --len;
-    }
-
-    if (len > 0 && len < sizeof(line)) {
-      memcpy(line, cursor, len);
-      line[len] = '\0';
-      if (services::metar::parseTacLine(line, now_utc, out) == services::metar::ParseResult::Ok) {
-        return true;
-      }
-    }
-
-    if (end == nullptr) break;
-    cursor = end + 1;
+bool parseCasperMeteoBody(const String& body, EhamWeather* out) {
+  JsonDocument doc;
+  const DeserializationError err = deserializeJson(doc, body.c_str(), body.length());
+  if (err) {
+    Serial.printf("metar: BAS JSON error: %s\n", err.c_str());
+    return false;
   }
-  return false;
+
+  const std::time_t now_utc = services::clock::nowUtc();
+  const long long now_ms = static_cast<long long>(now_utc) * 1000LL;
+  const char* best_raw = nullptr;
+  long long best_start_ms = -1;
+  const char* past_raw = nullptr;
+  long long past_start_ms = -1;
+
+  for (JsonObject slot : doc.as<JsonArray>()) {
+    if (strcmp(slot["station"] | "", "EHAM") != 0) continue;
+    const char* raw = slot["raw"].as<const char*>();
+    const long long start_ms = slot["t_start"].as<long long>();
+    const long long end_ms = slot["t_end"].as<long long>();
+    if (raw == nullptr || start_ms <= 0 || end_ms < start_ms) continue;
+
+    if (start_ms <= now_ms && now_ms <= end_ms && start_ms > best_start_ms) {
+      best_raw = raw;
+      best_start_ms = start_ms;
+    } else if (end_ms <= now_ms && now_ms - end_ms <= services::metar::kMaxReportAgeSec * 1000LL &&
+               start_ms > past_start_ms) {
+      past_raw = raw;
+      past_start_ms = start_ms;
+    }
+  }
+
+  const char* selected_raw = best_raw != nullptr ? best_raw : past_raw;
+  return selected_raw != nullptr &&
+         services::metar::parseTacLine(selected_raw, now_utc, out) == services::metar::ParseResult::Ok;
 }
 
 void refreshOnce() {
@@ -100,18 +113,21 @@ void refreshOnce() {
     s_state_changed = true;
   }
 
-  const HttpResult result = httpsGet(config::kAwcMetarUrl, config::kAwcMetarMaxBytes);
+  char from_ms[24];
+  snprintf(from_ms, sizeof(from_ms), "%lld", static_cast<long long>(services::clock::nowUtc()) * 1000LL);
+  String url = String(config::kMeteoApiUrl) + from_ms + "&upto=" + from_ms + "&initial=true";
+  const HttpResult result = httpsGet(url.c_str(), config::kMeteoMaxBodyBytes);
   if (result.code != HTTP_CODE_OK) return;
 
   EhamWeather parsed{};
-  if (!parseAwcMetarBody(result.body, &parsed)) {
-    Serial.println("metar: AWC response did not yield a usable EHAM report");
+  if (!parseCasperMeteoBody(result.body, &parsed)) {
+    Serial.println("metar: BAS response did not yield a usable EHAM report");
     return;
   }
 
   s_weather = parsed;
   s_state_changed = true;
-  Serial.println("metar: weather updated from AWC");
+  Serial.println("metar: weather updated from BAS/Casper");
 }
 
 unsigned long jitterMs() {

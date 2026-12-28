@@ -49,7 +49,9 @@ constexpr bool kDisplayInvert = true;
 constexpr bool kDisplayRgbOrder = true;
 
 // --- Schiphol runway API ---
-constexpr char kRunwayApiUrl[] = "https://www.dutchplanespotters.nl/api/runways/ams";
+/** BAS/Casper runway-use endpoint; append the current UTC epoch in ms. */
+constexpr char kRunwayApiUrl[] =
+    "https://bas.flighttracking.casper.aero/?/runway/use&icao=EHAM&status[0]=ACTUAL&from=";
 constexpr char kHttpUserAgent[] = "ESP32-Schiphol-Runway-Display/1.0";
 constexpr unsigned long kHttpConnectTimeoutMs = 5000;
 constexpr unsigned long kHttpTotalTimeoutMs = 12000;
@@ -61,10 +63,10 @@ constexpr uint8_t kRunwayFailuresBeforeSlowBackoff = 3;
 /** Keep showing the last successful fetch as "live" for this long before clearing it. */
 constexpr long kRunwayFreshnessLimitSec = 15 * 60;
 
-// --- AWC METAR (weather row) ---
-/** Public Aviation Weather Center endpoint; no API key is required. */
-constexpr char kAwcMetarUrl[] = "https://aviationweather.gov/api/data/metar?ids=EHAM&format=raw";
-constexpr size_t kAwcMetarMaxBytes = 4096;
+// --- BAS/Casper weather (weather row) ---
+/** BAS/Casper METAR endpoint; append the current UTC epoch in ms. */
+constexpr char kMeteoApiUrl[] = "https://bas.flighttracking.casper.aero/?/meteo/EHAM&from=";
+constexpr size_t kMeteoMaxBodyBytes = 16 * 1024;
 constexpr unsigned long kMetarFetchIntervalMs = 30UL * 60 * 1000;
 /** Deterministic 0-120s per-device spread so devices don't all poll at the same instant. */
 constexpr unsigned long kMetarJitterRangeMs = 120UL * 1000;

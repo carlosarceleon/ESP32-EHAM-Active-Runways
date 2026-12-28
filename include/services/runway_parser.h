@@ -17,9 +17,10 @@ enum class ParseResult {
 constexpr long kBoundedFallbackSec = 10 * 60;
 
 /**
- * Parses a dutchplanespotters `{"times": [...]}` response and selects the
- * slot covering `now_utc` -- or, failing that, the most recent past slot
- * whose `until` is no more than `kBoundedFallbackSec` before `now_utc`.
+ * Parses a BAS/Casper runway-use array (or the legacy dutchplanespotters
+ * `{"times": [...]}` response) and selects the slot covering `now_utc` -- or,
+ * failing that, the most recent past slot whose `until` is no more than
+ * `kBoundedFallbackSec` before `now_utc`.
  *
  * On ParseResult::Ok, `out` is filled from a fully-inactive state (landing
  * and departure flags applied independently) and `slot_from_utc` /
